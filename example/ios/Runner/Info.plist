@@ -30,6 +30,11 @@
 	<string>Share your location with nearby mesh members when you choose to measure distances.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Discover nearby devices and exchange messages without internet.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>bluetooth-central</string>
+		<string>bluetooth-peripheral</string>
+	</array>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>

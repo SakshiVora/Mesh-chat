@@ -30,6 +30,7 @@ class NearbyHistorySync {
       await _mesh.sendCommand(
         NearbyHistory.request(messages, after: after),
         targetId: peer,
+        waitForTransport: false,
       );
     } catch (_) {
       _requestedHistory.remove(peer);
@@ -73,6 +74,7 @@ class NearbyHistorySync {
             payload,
             targetId: peer,
             priority: MessagePriority.low,
+            waitForTransport: false,
           );
         }
       } catch (_) {
