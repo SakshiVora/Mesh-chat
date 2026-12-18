@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:flutter_mesh_network/flutter_mesh_network.dart';
+import 'package:mesh_topology_flutter/mesh_topology_flutter.dart';
 
 /// Commands shared by Mesh Chat clients. Only nearby room text can be synced.
 class NearbyHistory {

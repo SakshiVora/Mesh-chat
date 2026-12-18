@@ -2,9 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_blue_plus_platform_interface/flutter_blue_plus_platform_interface.dart';
-import 'package:flutter_mesh_network/flutter_mesh_network.dart';
-import 'package:flutter_mesh_network/src/protocol/peer_token.dart';
-import 'package:flutter_mesh_network/src/transport/ble_transport.dart';
+import 'package:mesh_topology_flutter/mesh_topology_flutter.dart';
+import 'package:mesh_topology_flutter/src/protocol/peer_token.dart';
+import 'package:mesh_topology_flutter/src/transport/ble_transport.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 final class _BleAdapter extends FlutterBluePlusPlatform {

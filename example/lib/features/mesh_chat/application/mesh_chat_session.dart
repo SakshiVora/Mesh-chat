@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter_mesh_network/flutter_mesh_network.dart';
+import 'package:mesh_topology_flutter/mesh_topology_flutter.dart';
 import 'package:geolocator/geolocator.dart';
 
 import '../data/chat_archive.dart';

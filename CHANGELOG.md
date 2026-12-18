@@ -1,3 +1,15 @@
+## 1.0.0
+
+First release as `mesh_topology_flutter`, a fork of `flutter_mesh_network`
+0.2.0-beta.1 (MIT).
+
+- Encrypted Bluetooth LE mesh (AES-256-GCM with a shared `networkKey`),
+  store-and-forward flooding with relay, Android and iOS.
+- `sendCommand` gains `waitForTransport`.
+- iOS side compiles and runs alongside Android peers.
+- Import path is now `package:mesh_topology_flutter/mesh_topology_flutter.dart`;
+  the public API is otherwise unchanged from 0.2.0-beta.1.
+
 ## 0.2.0-beta.1
 
 **Pre-release.** The Dart side is covered by 50 unit tests and the Android

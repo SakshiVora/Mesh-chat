@@ -3,7 +3,7 @@ import UIKit
 import XCTest
 
 
-@testable import flutter_mesh_network
+@testable import mesh_topology_flutter
 
 // This demonstrates a simple unit test of the Swift portion of this plugin's implementation.
 //

@@ -1,7 +1,7 @@
 import 'dart:async';
 
-import 'package:flutter_mesh_network/flutter_mesh_network.dart';
-import 'package:flutter_mesh_network/src/transport/transport_selector.dart';
+import 'package:mesh_topology_flutter/mesh_topology_flutter.dart';
+import 'package:mesh_topology_flutter/src/transport/transport_selector.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fake_air.dart';

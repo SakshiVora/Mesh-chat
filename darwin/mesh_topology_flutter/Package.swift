@@ -4,17 +4,17 @@
 import PackageDescription
 
 let package = Package(
-    name: "flutter_mesh_network",
+    name: "mesh_topology_flutter",
     platforms: [
         .iOS("13.0")
     ],
     products: [
-        .library(name: "flutter-mesh-network", targets: ["flutter_mesh_network"])
+        .library(name: "mesh-topology-flutter", targets: ["mesh_topology_flutter"])
     ],
     dependencies: [],
     targets: [
         .target(
-            name: "flutter_mesh_network",
+            name: "mesh_topology_flutter",
             dependencies: [],
             resources: [
                 .process("Resources/PrivacyInfo.xcprivacy")

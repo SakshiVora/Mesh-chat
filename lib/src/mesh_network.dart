@@ -438,10 +438,14 @@ class MeshNetwork {
 
   /// Sends an application-defined command (typically JSON) to everyone or
   /// to [targetId], with [MeshConfig.commandTtl].
+  ///
+  /// By default this waits for the first transport attempt. Set
+  /// [waitForTransport] to false to return once the command is queued locally.
   Future<MeshMessage> sendCommand(
     String payload, {
     String? targetId,
     MessagePriority priority = MessagePriority.high,
+    bool waitForTransport = true,
   }) =>
       _router.send(
         type: MessageType.command,
@@ -449,6 +453,7 @@ class MeshNetwork {
         payload: payload,
         ttl: config.commandTtl,
         targetId: targetId,
+        waitForTransport: waitForTransport,
       );
 
   /// Broadcasts the user's position as a beacon (three hops).

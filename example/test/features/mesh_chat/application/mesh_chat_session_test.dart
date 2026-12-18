@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter_mesh_network/flutter_mesh_network.dart';
+import 'package:mesh_topology_flutter/mesh_topology_flutter.dart';
 import 'package:flutter_mesh_network_example/features/mesh_chat/application/background_mesh_service.dart';
 import 'package:flutter_mesh_network_example/features/mesh_chat/application/mesh_chat_session.dart';
 import 'package:flutter_mesh_network_example/features/mesh_chat/application/message_receipts.dart';

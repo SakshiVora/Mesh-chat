@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:flutter_mesh_network/flutter_mesh_network.dart';
+import 'package:mesh_topology_flutter/mesh_topology_flutter.dart';
 import 'package:flutter_mesh_network_example/features/mesh_chat/application/nearby_history.dart';
 import 'package:flutter_mesh_network_example/features/mesh_chat/data/chat_archive.dart';
 import 'package:flutter_test/flutter_test.dart';

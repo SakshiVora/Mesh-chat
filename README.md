@@ -1,216 +1,125 @@
-# flutter_mesh_network
+# mesh_topology_flutter
 
-Offline mesh networking for Flutter: device-to-device messaging over
-**Bluetooth LE** (Android ↔ iOS), with no internet, cellular or Wi-Fi
-infrastructure. Built for search-and-rescue teams; usable by any app that
-must keep working when the network is gone.
+**Chat between phones with no internet, no Wi-Fi and no SIM signal.**
+Phones talk to each other over Bluetooth LE, and every phone passes
+messages on to the next — so a message can reach someone far outside
+Bluetooth range by hopping through the phones in between.
 
-- **Flooding with gossip** — every node relays; a message is offered to
-  every peer in range and then to each peer that appears later, until it
-  expires. Live messages are restored from storage after a restart.
-- **Sealed traffic** — set a 32-byte `networkKey` and every frame is
-  AES-256-GCM encrypted and authenticated. Outsiders can neither read nor
-  inject or alter messages, and other networks are not even written to.
-- **Nothing personal on the air** — advertisements carry a network tag and
-  a keyed token, never a name or id. Names and positions travel only inside
-  (sealed) messages. The device's Bluetooth name is never touched.
-- **Hostile-input safe** — everything received is validated and bounded,
-  replays are rejected by age, decoding never throws.
-- **SOS, commands, beacons** — distress signal with position (sticky until
-  its cancellation; late copies cannot undo a newer cancel), application-
-  defined commands, location beacons.
-- **Testable without radios** — `MeshNetwork.custom()` + an in-memory store
-  let you simulate whole networks in unit tests (see `test/support`).
+Works between **Android and iOS**. Messages can be **end-to-end sealed**
+with a shared network key.
 
-## Quick start
+> A fork of [flutter_mesh_network](https://pub.dev/packages/flutter_mesh_network)
+> (MIT) with a rewritten, encrypted Bluetooth LE mesh. Not wire-compatible
+> with `flutter_mesh_network` 0.1.x.
 
-```dart
-import 'package:flutter_mesh_network/flutter_mesh_network.dart';
+---
 
-final mesh = MeshNetwork(
-  config: MeshConfig(
-    serviceName: 'my-app',
-    networkKey: teamKey, // 32 random bytes shared by the team (recommended)
-  ),
-);
+## Contents
 
-mesh.onMessage.listen((m) {
-  if (m.senderId != mesh.userId) print('${m.senderName}: ${m.payload}');
-});
-mesh.onNodeChanged.listen((n) => print('${n.name} seen ${n.lastSeen}'));
+- [What is a mesh?](#what-is-a-mesh)
+- [Features](#features)
+- [Install](#install)
+- [Platform setup (Android / iOS)](#platform-setup)
+- [Quick start](#quick-start)
+- [Step-by-step guide](#step-by-step-guide)
+- [Recipes](#recipes)
+- [API reference](#api-reference)
+- [Configuration](#configuration)
+- [How it works](#how-it-works)
+- [Security](#security)
+- [Limits you should know](#limits-you-should-know)
+- [Testing without phones](#testing-without-phones)
+- [Troubleshooting / FAQ](#troubleshooting--faq)
+- [License](#license)
 
-if (!await MeshNetwork.requestPermissions()) return; // Android runtime permissions
-await mesh.start(userId: myStableRandomId, userName: 'Ahmet');
+---
 
-await mesh.sendText('Bina girişindeyim');
-await mesh.sendText('Sadece sana', targetId: 'peer-id');
-await mesh.sendCommand('{"type":"locate","target":"t1"}');
-await mesh.broadcastLocation(latitude: 39.93, longitude: 32.85);
-await mesh.sendSos(latitude: 39.93, longitude: 32.85);
-await mesh.cancelSos();
+## What is a mesh?
 
-print('${mesh.neighborCount} phones in range, ${mesh.pendingCount} not yet accepted by anyone');
+Bluetooth reaches roughly 10–50 m. In a normal app, if Bob is 200 m away
+from Alice, they cannot talk. In a mesh, every phone running your app is
+also a **relay**:
 
-await mesh.dispose();
+```
+  Alice ──BT──▶ Phone 1 ──BT──▶ Phone 2 ──BT──▶ Bob
+  (sender)       (relay)         (relay)       (receiver)
 ```
 
-`userId` must be unique in the mesh and stable for as long as peers should
-recognise this device: a random id generated once per install is a good
-default; a fresh one per session hides the device from long-term tracking.
-Only one `MeshNetwork` may exist at a time (the radios are shared); dispose
-it before creating another.
+- Alice sends "hi" to Bob.
+- Phone 1 and Phone 2 receive it, see it is not for them, and **pass it
+  on** without showing it to their users.
+- Bob receives it two hops later.
 
-## How it works
+If nobody is in range, the message **waits on the phone** (store-and-forward)
+and goes out as soon as someone comes near — until it expires.
 
-1. Every node advertises the mesh service UUID plus a 2-byte **network
-   tag** and a 6-byte **peer token**, both derived from the network key and
-   the user id (plain hashes without a key). Nodes scan for the UUID and
-   ignore other networks' tags; a sighting makes the peer a *neighbor*.
-2. A message is written to every neighbor over a GATT link (kept open
-   between messages) as a length-prefixed frame, in MTU-sized chunks.
-3. Each receiver drops duplicates by message id (synchronously, remembered
-   until no copy could be accepted any more), reports the message if it is
-   for everyone or for this node, and relays it to its own neighbors —
-   minus the ones that already have it.
-4. Every message stays queued until it expires and is offered to each new
-   neighbor exactly once (store-and-forward by gossip). While a message has
-   not reached any identified peer, discovery runs continuously. The
-   lifetime travels as a *remaining duration*, so peers with wrong clocks
-   cannot cut it short or stretch it; the receiver also caps it by the
-   message's age.
+## Features
 
-## Configuration
+| | |
+|---|---|
+| 📶 **Multi-hop relay** | Up to 10 hops by default (configurable 1–32). |
+| 🔐 **Sealed traffic** | With a 32-byte `networkKey`, every frame is AES-256-GCM encrypted and authenticated. |
+| 📦 **Store-and-forward** | Undelivered messages wait and are offered to every new phone in range until they expire. |
+| 🤝 **Android ⇄ iOS** | Both phones scan, advertise and accept connections. |
+| 🕵️ **Nothing personal on air** | Bluetooth advertisements carry only a network tag and a keyed token — never names or ids. |
+| 👥 **Who's around** | `meshPeers` lists people heard in the last 90 s, with how many phones are in between. |
+| 💬 **Text, commands, SOS, location** | Plus your own JSON commands (read receipts, typing, …). |
+| 🧪 **Testable without radios** | Simulate whole networks in unit tests. |
 
-```dart
-const MeshConfig(
-  serviceName: 'mesh-net',          // ≤ 15 chars, lowercase + hyphens (nearby only)
-  transports: {TransportType.ble},  // add TransportType.nearby to opt in
-  networkKey: null,                 // 32 bytes → sealed network (any other length throws)
-  maxClockSkew: Duration(hours: 1), // tolerated clock difference between devices
-  maxHops: 10,                      // how far THIS node relays
-  messageTtl: Duration(hours: 6),
-  sosTtl: Duration(hours: 24),
-  commandTtl: Duration(minutes: 10),
-  maxPayloadBytes: 16 * 1024,
-  strategy: TransportStrategy.balanced,
-  persistData: true,                // false → nothing is written to disk
-  enableLogging: kDebugMode,        // never logs payloads, names, ids or positions
-);
+## Install
+
+```yaml
+dependencies:
+  mesh_topology_flutter: ^1.0.0
 ```
 
-| Strategy         | Transports used                       | Retry interval |
-|------------------|---------------------------------------|----------------|
-| `lowPower`       | BLE only                              | 60 s           |
-| `balanced`       | all running                           | 30 s           |
-| `maxPerformance` | all running                           | 15 s           |
-| `emergency`      | all running (set by `sendSos`)        | 10 s           |
+```dart
+import 'package:mesh_topology_flutter/mesh_topology_flutter.dart';
+```
 
-Below 15 % battery (`setBatteryLevel`) non-critical traffic uses BLE only
-and retries every 120 s.
+Minimum: **Android 8.0 (SDK 26)**, **iOS 13**. Bluetooth needs **real
+devices** — emulators and simulators have none.
 
-## Security model
+## Platform setup
 
-With a `networkKey`:
+### Android
 
-- Confidentiality and integrity of every message against anyone without
-  the key. Frames sealed with another key, or not sealed at all, are
-  ignored; peers advertising another network tag are not written to.
-- **Replay** is bounded: a message must have been created within
-  `maxTtl + maxClockSkew` (25 h by default) by the receiver's clock, and
-  its id is remembered — in memory and, with `persistData`, on disk — for
-  that whole window. A captured frame cannot be fed back in later.
-- **No per-user authentication.** Everyone holding the key is a full member
-  and can send anything, including an SOS in another user's name. If your
-  app needs "only X may do Y", sign the payload with an app-level key pair
-  (e.g. Ed25519) on top of the network key.
-- **Advertisements are unauthenticated** by nature: a token can be copied
-  to fake presence. A node only becomes a *named* node once sealed traffic
-  from that user has been seen; a copied token can at most refresh its
-  "last seen" time.
-- Key distribution is the app's job (QR code, pre-shared, …). Never ship
-  the key in the app binary.
-
-Without a key, traffic is plain JSON readable and forgeable by any BLE
-device in range, and tokens are plain hashes of user ids. Use a key for
-anything beyond demos.
-
-## Platform support
-
-| Transport                             | Android | iOS   | Cross-platform |
-|---------------------------------------|---------|-------|----------------|
-| BLE (scan + advertise + GATT)         | 8.0+    | 13.0+ | yes            |
-| `nearby` — Wi-Fi Aware                | 8.0+    | —     | Android only   |
-| `nearby` — MultipeerConnectivity      | —       | 13.0+ | iOS only       |
-
-### Limits you should know
-
-- **Range.** BLE reaches tens of metres in the open and a few metres through
-  concrete. Multi-hop relaying extends this only where phones are actually
-  spread along the way.
-- **Throughput.** A few KB/s per link. Keep payloads small; the default cap
-  is 16 KiB.
-- **Clocks.** Devices whose clocks differ by more than `maxClockSkew`
-  cannot exchange messages (their frames look too old or too new).
-- **iOS in the background** drops the local name from its advertisement
-  (the tag and token travel in the name) and moves the service UUID into an
-  area only other iOS devices can see: a backgrounded iOS node is invisible
-  to Android peers. Keep the app in the foreground for mixed teams.
-- **Android in the background** needs a foreground service (type
-  `connectedDevice`) to keep running: without one, Android 11+ freezes a
-  cached app within seconds of the user switching away, and nothing is
-  received. The system also slows scans with the screen off. This package
-  does not start a foreground service for you; it does keep the CPU awake
-  for a few seconds after each received frame (`WAKE_LOCK`), so a device
-  with the screen off processes and relays it before suspending.
-- **Emulators and simulators have no BLE.** Test on physical devices.
-- `flutter_blue_plus` (the BLE central) is free for non-profit use and
-  requires a license for commercial apps; see its terms.
-
-## Android setup
-
-The plugin declares `BLUETOOTH_ADVERTISE`, `BLUETOOTH_CONNECT` and
-`WAKE_LOCK`. Add the rest to your app's `AndroidManifest.xml`:
+The plugin already declares `BLUETOOTH_ADVERTISE`, `BLUETOOTH_CONNECT` and
+`WAKE_LOCK`. Add these to `android/app/src/main/AndroidManifest.xml`:
 
 ```xml
 <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
 <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
 <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />
-<uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
-<!-- only with TransportType.nearby -->
-<uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" android:usesPermissionFlags="neverForLocation" />
+<uses-permission android:name="android.permission.BLUETOOTH_SCAN"
+    android:usesPermissionFlags="neverForLocation" />
+
+<!-- Only if you enable TransportType.nearby (Wi-Fi Aware) -->
+<uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES"
+    android:usesPermissionFlags="neverForLocation" />
 <uses-feature android:name="android.hardware.wifi.aware" android:required="false" />
 ```
 
-Call `await MeshNetwork.requestPermissions()` before `start()` (pass
-`nearby: true` when the nearby transport is enabled): it asks for
-scan/advertise/connect (Android 12+) or fine location (Android 11 and
-below), plus nearby Wi-Fi devices for Wi-Fi Aware, and returns whether
-everything was granted. `MeshNetwork.activeTransports` is empty after
-`start()` when Bluetooth is off or a permission was denied, and
-`onActiveTransportsChanged` reports every change — follow it for a
-"reachable" indicator: when Bluetooth comes back on, the mesh is usable
-only seconds later, once advertising and discovery are re-established.
-`MeshNetwork.radioState` tells on / off / unauthorized / unavailable apart
-(the reason when nothing is active), and `bluetoothState` is the simple
-on/off view.
+To keep the mesh alive while the app is in the background, run a
+**foreground service** of type `connectedDevice` (for example with
+`flutter_foreground_task`). This package does not start one for you.
 
-Minimum SDK: 26.
+### iOS
 
-## iOS setup
-
-`Info.plist`:
+Add to `ios/Runner/Info.plist`:
 
 ```xml
 <key>NSBluetoothAlwaysUsageDescription</key>
-<string>Finds and messages nearby team devices without internet.</string>
+<string>Lets you chat with people nearby without internet.</string>
 <key>UIBackgroundModes</key>
 <array>
   <string>bluetooth-central</string>
   <string>bluetooth-peripheral</string>
 </array>
-<!-- only with TransportType.nearby -->
+
+<!-- Only if you enable TransportType.nearby (MultipeerConnectivity) -->
 <key>NSLocalNetworkUsageDescription</key>
-<string>Finds nearby team devices.</string>
+<string>Finds nearby devices.</string>
 <key>NSBonjourServices</key>
 <array>
   <string>_my-app._tcp</string>
@@ -218,34 +127,357 @@ Minimum SDK: 26.
 </array>
 ```
 
-Works with CocoaPods (`darwin/flutter_mesh_network.podspec`) and Swift
-Package Manager (`darwin/flutter_mesh_network/Package.swift`).
+No extra capability or entitlement is needed in Xcode. iOS asks for
+Bluetooth permission the first time the mesh starts.
 
-## Custom transports and testing without hardware
+Works with CocoaPods (`darwin/mesh_topology_flutter.podspec`) and Swift
+Package Manager (`darwin/mesh_topology_flutter/Package.swift`).
+
+## Quick start
+
+```dart
+import 'dart:convert';
+import 'package:mesh_topology_flutter/mesh_topology_flutter.dart';
+
+final mesh = MeshNetwork(
+  config: MeshConfig(
+    serviceName: 'my-app',
+    networkKey: utf8.encode('change-me-to-32-bytes-secret-key'), // exactly 32 bytes
+  ),
+);
+
+Future<void> main() async {
+  // 1. Permissions (Android runtime prompts; iOS prompts on first use).
+  if (!await MeshNetwork.requestPermissions()) return;
+
+  // 2. Listen before starting.
+  mesh.onMessage.listen((m) {
+    if (m.senderId == mesh.userId) return; // my own message, echoed back
+    print('${m.senderName}: ${m.payload}');
+  });
+
+  // 3. Start with a stable, unique id for this device/user.
+  await mesh.start(userId: 'user-42', userName: 'Alice');
+
+  // 4. Send.
+  await mesh.sendText('Hello everyone');            // broadcast
+  await mesh.sendText('Hi Bob', targetId: 'user-7'); // only Bob sees it
+}
+```
+
+## Step-by-step guide
+
+### 1. Choose ids and a key
+
+- **`userId`** — unique in the mesh and stable while peers should recognise
+  you. Your backend user id (e.g. `pp_user:42`) or a random id saved once
+  per install both work.
+- **`userName`** — display name shown to others. Travels only inside
+  (sealed) messages.
+- **`networkKey`** — 32 bytes shared by everyone who should be able to
+  talk. Phones with a different key ignore each other. Distribute it from
+  your server or a QR code; **don't hard-code a real secret in the app**.
+
+### 2. Check Bluetooth before starting
+
+```dart
+final granted = await MeshNetwork.requestPermissions();
+if (!granted) { /* show "Allow Nearby devices" + open settings */ }
+
+if (!await MeshNetwork.isBluetoothOn()) {
+  await MeshNetwork.requestBluetoothOn(); // Android shows the system dialog
+}
+
+// Detailed reason: on / off / unauthorized / unavailable
+MeshNetwork.radioState.listen((state) => print('radio: $state'));
+```
+
+### 3. Start, and react to the radio
+
+```dart
+await mesh.start(userId: myId, userName: myName);
+
+mesh.onActiveTransportsChanged.listen((transports) {
+  final reachable = transports.isNotEmpty; // false → BT off / not allowed
+});
+```
+
+`activeTransports` is empty while Bluetooth is off. When Bluetooth comes
+back, the mesh restarts advertising and discovery on its own — a few
+seconds later.
+
+### 4. Show who is around
+
+```dart
+void refresh() {
+  for (final p in mesh.meshPeers) {
+    final where = p.relayCount == 0
+        ? 'direct'
+        : p.relayCount == null ? 'nearby' : 'via ${p.relayCount} phones';
+    print('${p.node.name} ($where, rssi ${p.rssi})');
+  }
+}
+
+mesh.onNodeChanged.listen((_) => refresh());
+mesh.onNeighborDiscovered.listen((_) => mesh.announcePresence(relay: true));
+```
+
+Peers appear once they have sent something. Call
+`announcePresence(relay: true)` periodically (e.g. every 30 s) so others
+see you even when you are not chatting.
+
+### 5. Send and receive
+
+```dart
+mesh.onMessage.listen((m) {
+  if (m.senderId == mesh.userId) return;
+  switch (m.type) {
+    case MessageType.text:    showChat(m);       // broadcast or for me
+    case MessageType.command: handleCommand(m);  // your own JSON
+    case MessageType.sos:     showSos(m);
+    default: break;
+  }
+});
+
+await mesh.sendText('On my way', targetId: bobId, waitForTransport: false);
+```
+
+`waitForTransport: false` returns as soon as the message is queued, so your
+UI never waits on the radio.
+
+### 6. Stop
+
+```dart
+await mesh.stop();    // can start() again later
+await mesh.dispose(); // final; create a new MeshNetwork afterwards
+```
+
+Only **one** `MeshNetwork` may exist at a time (the radios are shared).
+
+## Recipes
+
+### Read receipts / delivered ticks
+
+Use commands for anything that is not a chat message:
+
+```dart
+// Receiver: tell the sender we read their message.
+await mesh.sendCommand(
+  jsonEncode({'kind': 'receipt', 'status': 'read', 'ids': [msg.id]}),
+  targetId: msg.senderId,
+);
+
+// Sender: update ticks.
+mesh.onMessage.where((m) => m.type == MessageType.command).listen((m) {
+  final body = jsonDecode(m.payload);
+  if (body['kind'] == 'receipt') markRead(body['ids']);
+});
+```
+
+### Keep your own message format
+
+`payload` is any string up to `maxPayloadBytes` (16 KiB default). Put JSON
+in it (`{"text": "...", "clientId": "...", "roomId": ...}`) and parse on
+receive.
+
+### Resume after the app comes back
+
+```dart
+AppLifecycleListener(onResume: () {
+  mesh.refreshDiscovery();
+  mesh.announcePresence(relay: true);
+});
+```
+
+### SOS and location
+
+```dart
+await mesh.sendSos(latitude: 51.5, longitude: -0.12);
+await mesh.cancelSos();
+await mesh.broadcastLocation(latitude: 51.5, longitude: -0.12); // 3 hops
+```
+
+## API reference
+
+### `MeshNetwork` — static (no instance needed)
+
+| Member | What it does |
+|---|---|
+| `requestPermissions({nearby})` | Asks for Bluetooth (and Wi-Fi Aware) permissions. Returns `true` if granted. |
+| `isBluetoothOn()` | Whether the adapter is on. |
+| `requestBluetoothOn()` | Asks the user to turn Bluetooth on (Android dialog). |
+| `bluetoothState` | `Stream<bool>` on/off. |
+| `radioState` | `Stream<RadioState>`: `on`, `off`, `unauthorized`, `unavailable`. |
+
+### Lifecycle
+
+| Member | What it does |
+|---|---|
+| `MeshNetwork({config})` | Creates the mesh. Nothing runs until `start`. |
+| `start({userId, userName})` | Starts scanning, advertising and relaying. |
+| `stop()` | Stops radios; can start again. |
+| `dispose()` | Releases everything. |
+| `updateUserName(name)` | Changes the display name while running. |
+| `refreshDiscovery()` | Re-arms scanning (call on app resume). |
+
+### Sending
+
+| Member | What it does |
+|---|---|
+| `sendText(text, {targetId, waitForTransport})` | Chat message to everyone or one user. |
+| `sendCommand(payload, {targetId, priority, waitForTransport})` | App-defined data (receipts, typing…). Lives `commandTtl`. |
+| `announcePresence({relay})` | "I'm here". `relay: true` crosses multiple hops. |
+| `sendSos` / `cancelSos` | Distress signal with position. |
+| `broadcastLocation` / `sharePosition` | Position beacons. |
+
+### Listening
+
+| Member | What it does |
+|---|---|
+| `onMessage` | Messages for me or for everyone — **and my own sends** (filter by `senderId`). |
+| `onNodeChanged` | A user was discovered or updated. |
+| `onNeighborDiscovered` | A phone came into direct Bluetooth range. |
+| `onActiveTransportsChanged` | Radio became usable / unusable. |
+
+### State
+
+| Member | What it does |
+|---|---|
+| `isRunning`, `userId`, `isSealed` | Basic state. |
+| `meshPeers` | People heard in the last 90 s with `relayCount` (0 = direct) and `rssi`. |
+| `meshPeerCount`, `neighborCount` | Counts of the above / of phones in direct range. |
+| `knownNodes` | Every user ever heard, by id. |
+| `pendingCount` | Messages nobody has accepted yet. |
+| `activeTransports` | Transports currently up (empty = unreachable). |
+| `getMessages()`, `getNodes()` | Stored history (when `persistData` is on). |
+
+### `MeshMessage`
+
+`id`, `senderId`, `senderName`, `targetId` (null = broadcast), `type`,
+`payload`, `hopCount`, `createdAt`, `latitude`, `longitude`.
+
+## Configuration
+
+```dart
+const MeshConfig(
+  serviceName: 'mesh-net',           // ≤ 15 chars, lowercase + hyphens
+  networkKey: null,                  // 32 bytes → sealed network
+  transports: {TransportType.ble},   // add TransportType.nearby to opt in
+  maxHops: 10,                       // how far THIS phone relays (1–32)
+  messageTtl: Duration(hours: 6),    // how long a text waits to be delivered
+  commandTtl: Duration(minutes: 10), // same for commands
+  sosTtl: Duration(hours: 24),
+  maxPayloadBytes: 16 * 1024,
+  strategy: TransportStrategy.balanced,
+  bleContinuousDiscovery: false,     // true → scan non-stop (faster, more battery)
+  persistData: true,                 // false → nothing written to disk
+  maxClockSkew: Duration(hours: 1),  // tolerated clock difference
+  enableLogging: kDebugMode,         // never logs payloads, names or ids
+);
+```
+
+| Strategy | Transports | Retry every |
+|---|---|---|
+| `lowPower` | BLE only | 60 s |
+| `balanced` | all running | 30 s |
+| `maxPerformance` | all running | 15 s |
+| `emergency` | all running (set by `sendSos`) | 10 s |
+
+Below 15 % battery (`setBatteryLevel`) non-critical traffic uses BLE only
+and retries every 120 s.
+
+**Chat apps:** `strategy: TransportStrategy.maxPerformance` and
+`bleContinuousDiscovery: true` find people fastest.
+
+## How it works
+
+1. **Discovery.** Each phone advertises the mesh service UUID with a
+   2-byte network tag and a 6-byte peer token (both derived from the key
+   and user id). Phones scan for the UUID and ignore other networks.
+2. **Delivery.** A message is written to each phone in range over a GATT
+   link, in MTU-sized chunks.
+3. **Relay.** Each receiver drops duplicates (by message id), shows the
+   message if it is for everyone or for itself, then passes it to its own
+   neighbours — except those that already have it.
+4. **Store-and-forward.** A message stays queued until it expires and is
+   offered once to every new phone that comes into range. Lifetimes travel
+   as a *remaining duration*, so wrong clocks cannot stretch or cut them.
+
+## Security
+
+With a `networkKey`:
+
+- Every message is **confidential and tamper-proof** to anyone without the
+  key. Frames with another key, or unsealed frames, are ignored.
+- **Replays are rejected**: message ids are remembered for
+  `maxTtl + maxClockSkew` (25 h by default).
+- **No per-user authentication**: anyone with the key is a full member and
+  could send in another user's name. If you need "only X can do Y", sign
+  payloads with your own key pair on top.
+- **Advertisements are unauthenticated**: a copied token can fake presence,
+  but a user is only *named* after sealed traffic from them is seen.
+- **Key distribution is your job** (server, QR code, …).
+
+Without a key, traffic is plain JSON readable by any Bluetooth device in
+range. Use a key for anything beyond demos.
+
+## Limits you should know
+
+- **Range** — tens of metres in the open, a few through concrete. Hops only
+  help where phones are actually spread along the way.
+- **Speed** — a few KB/s per link. Send text and small JSON, not files.
+- **iOS in the background** — iOS hides the advertisement from Android
+  phones while the app is backgrounded. Keep the app open for mixed
+  Android/iOS groups.
+- **Android in the background** — needs a `connectedDevice` foreground
+  service, otherwise Android freezes the app within seconds.
+- **Clocks** — phones whose clocks differ by more than `maxClockSkew`
+  cannot exchange messages.
+- **Licensing** — `flutter_blue_plus` (used internally) is free for
+  non-commercial use and needs a licence for commercial apps; check its
+  terms.
+
+## Testing without phones
 
 ```dart
 final mesh = MeshNetwork.custom(
   config: const MeshConfig(),
-  transports: [myTransport], // implements MeshTransport
+  transports: [myFakeTransport], // implements MeshTransport
   store: MemoryMeshStore(),
 );
 ```
 
-A transport encodes outgoing messages with `MeshCodec.encode` and hands
-every received frame body to `MeshCodec.decode`; `FrameReader` reassembles
-frames from a byte stream. `test/support/fake_air.dart` in this repository
-is a complete simulated radio medium; `test/mesh_network_test.dart` shows
-multi-hop delivery, gossip to late peers, restart recovery, key isolation
-and lifecycle races running on it.
+`test/support/fake_air.dart` is a complete simulated radio;
+`test/mesh_network_test.dart` shows multi-hop delivery, late peers,
+restart recovery and key isolation running on it.
 
-## Migrating from 0.1.x
+## Troubleshooting / FAQ
 
-0.2.0 devices do not talk to 0.1.x devices. See the CHANGELOG for the full
-list; in short: Wi-Fi Direct is gone, `nearby` is opt-in, `onMessage` no
-longer reports relayed directed messages, `cancelSos()` now notifies peers,
-advertisements no longer carry display names, and the plugin asks for its
-own permissions.
+**Phone A sees phone B, but B doesn't see A.**
+Peers show up after they send something. Call
+`announcePresence(relay: true)` every ~30 s and on `onNeighborDiscovered`.
+Also check both use the **same `networkKey` and `serviceName`**, and that
+the iPhone app is in the **foreground**.
+
+**`activeTransports` is empty.**
+Bluetooth is off or permission was denied. Check `MeshNetwork.radioState`.
+
+**`MissingPluginException` after adding the package.**
+Do a full rebuild (`flutter run`), not a hot restart.
+
+**Messages arrive late.**
+Nobody was in range; they were stored and sent on contact. Use
+`maxPerformance` + `bleContinuousDiscovery: true` for chat.
+
+**Does it work through 9 phones?**
+Yes — `maxHops` defaults to 10. Every phone in the chain must run the app
+with the same key, and each must be in Bluetooth range of the next.
+
+**Can it talk to `flutter_mesh_network` 0.1.x?**
+No. The wire protocol was rewritten.
 
 ## License
 
-MIT — see `LICENSE`.
+MIT — see [LICENSE](LICENSE). Based on
+[flutter_mesh_network](https://github.com/salihyildirim/flutter_mesh_network)
+by its contributors.
