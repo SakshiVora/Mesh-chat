@@ -12,7 +12,7 @@ Offline mesh networking for Flutter: encrypted device-to-device messaging over
 Bluetooth LE (CoreBluetooth peripheral + central) and, optionally,
 MultipeerConnectivity. No internet or cellular infrastructure required.
                        DESC
-  s.homepage         = 'https://pub.dev/packages/mesh_topology_flutter'
+  s.homepage         = 'https://github.com/jayesh-developer/mesh_topology_flutter'
   s.license          = { :file => '../LICENSE' }
   s.author           = { 'mesh_topology_flutter contributors' => '' }
   s.source           = { :path => '.' }
